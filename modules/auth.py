@@ -1,6 +1,6 @@
 """
 Module 1: Authentication & Case Creation Module
-Sprint 1: Contains SQL Injection vulnerability (intentional)
+Sprint 2: SECURE VERSION - SQL Injection vulnerabilities FIXED
 """
 
 from flask import Blueprint, request, jsonify, session
@@ -44,8 +44,7 @@ init_db()
 @auth_bp.route('/login', methods=['GET', 'POST'])
 def login():
     """
-    VULNERABILITY: SQL Injection
-    This endpoint is vulnerable to SQL injection attacks
+    FIXED: Using parameterized queries to prevent SQL injection
     """
     if request.method == 'GET':
         return """
@@ -59,13 +58,16 @@ def login():
     username = request.form.get('username')
     password = request.form.get('password')
     
-    # VULNERABLE CODE: Direct string concatenation in SQL query
+    # SECURE CODE: Using parameterized queries with placeholders
     conn = sqlite3.connect('cases.db')
     cursor = conn.cursor()
-    query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
     
     try:
-        cursor.execute(query)  # SQL Injection vulnerability here
+        # Fixed: Using ? placeholders prevents SQL injection
+        cursor.execute(
+            "SELECT * FROM users WHERE username = ? AND password = ?",
+            (username, password)
+        )
         user = cursor.fetchone()
         conn.close()
         
@@ -82,12 +84,12 @@ def login():
             return jsonify({'status': 'error', 'message': 'Invalid credentials'}), 401
     except Exception as e:
         conn.close()
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Authentication error'}), 500
 
 @auth_bp.route('/create-case', methods=['GET', 'POST'])
 def create_case():
     """
-    Case creation endpoint - also uses vulnerable SQL pattern
+    FIXED: Using parameterized queries for case creation
     """
     if 'user_id' not in session:
         return jsonify({'status': 'error', 'message': 'Not authenticated'}), 401
@@ -105,13 +107,16 @@ def create_case():
     description = request.form.get('description')
     user_id = session.get('user_id')
     
-    # VULNERABLE CODE: SQL Injection in INSERT statement
+    # SECURE CODE: Using parameterized INSERT statement
     conn = sqlite3.connect('cases.db')
     cursor = conn.cursor()
-    query = f"INSERT INTO cases (title, description, created_by) VALUES ('{title}', '{description}', {user_id})"
     
     try:
-        cursor.execute(query)  # SQL Injection vulnerability
+        # Fixed: Using ? placeholders prevents SQL injection
+        cursor.execute(
+            "INSERT INTO cases (title, description, created_by) VALUES (?, ?, ?)",
+            (title, description, user_id)
+        )
         conn.commit()
         case_id = cursor.lastrowid
         conn.close()
@@ -122,7 +127,7 @@ def create_case():
         })
     except Exception as e:
         conn.close()
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Failed to create case'}), 500
 
 @auth_bp.route('/logout')
 def logout():

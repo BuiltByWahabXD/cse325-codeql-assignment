@@ -1,13 +1,32 @@
 """
 Module 2: Case Dashboard & File Handling Module
-Sprint 1: Contains Path Traversal vulnerability (intentional)
+Sprint 2: SECURE VERSION - Path Traversal vulnerabilities FIXED
 """
 
 from flask import Blueprint, request, jsonify, session, send_file
 import sqlite3
 import os
+from werkzeug.utils import secure_filename
 
 dashboard_bp = Blueprint('dashboard', __name__)
+
+# Define secure base directories
+UPLOAD_BASE_DIR = os.path.abspath('uploads')
+LOG_BASE_DIR = os.path.abspath('logs')
+
+# Ensure directories exist
+os.makedirs(UPLOAD_BASE_DIR, exist_ok=True)
+os.makedirs(LOG_BASE_DIR, exist_ok=True)
+
+def is_safe_path(basedir, path):
+    """
+    SECURITY FIX: Validate that the resolved path is within the base directory
+    Prevents path traversal attacks
+    """
+    # Resolve to absolute path
+    requested_path = os.path.abspath(path)
+    # Check if it starts with the base directory
+    return requested_path.startswith(basedir)
 
 @dashboard_bp.route('/')
 def dashboard():
@@ -34,7 +53,7 @@ def dashboard():
 @dashboard_bp.route('/upload', methods=['GET', 'POST'])
 def upload_file():
     """
-    File upload endpoint for case documents
+    FIXED: Secure file upload with filename validation
     """
     if 'user_id' not in session:
         return jsonify({'status': 'error', 'message': 'Not authenticated'}), 401
@@ -54,25 +73,36 @@ def upload_file():
     if not file:
         return jsonify({'status': 'error', 'message': 'No file provided'}), 400
     
-    # Create upload directory
-    upload_dir = f'uploads/case_{case_id}'
+    # SECURE CODE: Use secure_filename to sanitize user input
+    safe_filename = secure_filename(file.filename)
+    
+    if not safe_filename:
+        return jsonify({'status': 'error', 'message': 'Invalid filename'}), 400
+    
+    # Create upload directory within safe base
+    upload_dir = os.path.join(UPLOAD_BASE_DIR, f'case_{case_id}')
     os.makedirs(upload_dir, exist_ok=True)
     
-    # Save file
-    filepath = os.path.join(upload_dir, file.filename)
+    # Save file with validated path
+    filepath = os.path.join(upload_dir, safe_filename)
+    
+    # Additional check: ensure path is within upload directory
+    if not is_safe_path(UPLOAD_BASE_DIR, filepath):
+        return jsonify({'status': 'error', 'message': 'Invalid upload path'}), 400
+    
     file.save(filepath)
     
     return jsonify({
         'status': 'success',
         'message': 'File uploaded successfully',
-        'path': filepath
+        'path': os.path.relpath(filepath, UPLOAD_BASE_DIR)
     })
 
 @dashboard_bp.route('/download')
 def download_file():
     """
-    VULNERABILITY: Path Traversal / Uncontrolled file path
-    This endpoint allows arbitrary file access through path traversal
+    FIXED: Secure file download with path validation
+    Prevents path traversal attacks
     """
     # Get filename from query parameter
     filename = request.args.get('filename')
@@ -80,28 +110,45 @@ def download_file():
     if not filename:
         return jsonify({'status': 'error', 'message': 'Filename required'}), 400
     
-    # VULNERABLE CODE: No path validation
-    # Attacker can use ../../../etc/passwd or similar
-    filepath = f'uploads/{filename}'
+    # SECURE CODE: Validate and sanitize the filename
+    safe_filename = secure_filename(filename)
+    
+    if not safe_filename:
+        return jsonify({'status': 'error', 'message': 'Invalid filename'}), 400
+    
+    # Construct path within safe uploads directory
+    filepath = os.path.join(UPLOAD_BASE_DIR, safe_filename)
+    
+    # SECURITY FIX: Verify the path is within the uploads directory
+    if not is_safe_path(UPLOAD_BASE_DIR, filepath):
+        return jsonify({'status': 'error', 'message': 'Access denied'}), 403
     
     try:
-        # This will serve ANY file the attacker specifies
         return send_file(filepath, as_attachment=True)
     except FileNotFoundError:
         return jsonify({'status': 'error', 'message': 'File not found'}), 404
     except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Download error'}), 500
 
 @dashboard_bp.route('/view-log')
 def view_log():
     """
-    VULNERABILITY: Additional path traversal example
-    View application logs - vulnerable to directory traversal
+    FIXED: Secure log viewing with path validation
     """
     log_file = request.args.get('log', 'app.log')
     
-    # VULNERABLE CODE: Direct file path construction
-    log_path = f'logs/{log_file}'
+    # SECURE CODE: Sanitize the log filename
+    safe_log_file = secure_filename(log_file)
+    
+    if not safe_log_file:
+        return jsonify({'status': 'error', 'message': 'Invalid log file'}), 400
+    
+    # Construct path within safe logs directory
+    log_path = os.path.join(LOG_BASE_DIR, safe_log_file)
+    
+    # SECURITY FIX: Verify the path is within the logs directory
+    if not is_safe_path(LOG_BASE_DIR, log_path):
+        return jsonify({'status': 'error', 'message': 'Access denied'}), 403
     
     try:
         with open(log_path, 'r') as f:
@@ -110,12 +157,12 @@ def view_log():
     except FileNotFoundError:
         return jsonify({'status': 'error', 'message': 'Log file not found'}), 404
     except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error', 'message': 'Error reading log'}), 500
 
 @dashboard_bp.route('/export-case')
 def export_case():
     """
-    Export case data to file
+    Export case data to file (already secure with parameterized queries)
     """
     if 'user_id' not in session:
         return jsonify({'status': 'error', 'message': 'Not authenticated'}), 401
